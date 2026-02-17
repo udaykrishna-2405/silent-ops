@@ -1,0 +1,1 @@
+app/(dashboard)/projects/page.tsx(223,42): error TS2304: Cannot find name 'ArrowRight'.
