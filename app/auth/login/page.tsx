@@ -8,12 +8,14 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { Eye, EyeOff, Loader2, Mail, Lock, AlertCircle } from 'lucide-react';
+import { Eye, EyeOff, Loader2, Mail, Lock, AlertCircle, Github, Chrome } from 'lucide-react';
 
 export default function LoginPage() {
     const router = useRouter();
     const supabase = createClient();
     const [loading, setLoading] = useState(false);
+    const [githubLoading, setGithubLoading] = useState(false);
+    const [googleLoading, setGoogleLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [showPassword, setShowPassword] = useState(false);
 
@@ -26,17 +28,30 @@ export default function LoginPage() {
         const email = formData.get('email') as string;
         const password = formData.get('password') as string;
 
-        const { error } = await supabase.auth.signInWithPassword({
-            email,
-            password,
-        });
+        const { error } = await supabase.auth.signInWithPassword({ email, password });
 
         if (error) {
             setError(error.message);
             setLoading(false);
         } else {
-            router.push('/dashboard');
+            router.push('/');
             router.refresh();
+        }
+    }
+
+    async function handleOAuthLogin(provider: 'github' | 'google') {
+        if (provider === 'github') setGithubLoading(true);
+        else setGoogleLoading(true);
+
+        const { error } = await supabase.auth.signInWithOAuth({
+            provider,
+            options: { redirectTo: `${location.origin}/auth/callback` },
+        });
+
+        if (error) {
+            setError(error.message);
+            setGithubLoading(false);
+            setGoogleLoading(false);
         }
     }
 
@@ -51,8 +66,42 @@ export default function LoginPage() {
                         Enter your credentials to access your secure workspace
                     </CardDescription>
                 </CardHeader>
-                <form onSubmit={handleSubmit}>
-                    <CardContent className="space-y-5">
+                <CardContent className="space-y-5">
+                    <div className="grid grid-cols-2 gap-3">
+                        <Button
+                            variant="outline"
+                            type="button"
+                            className="h-12 font-medium"
+                            onClick={() => handleOAuthLogin('github')}
+                            disabled={githubLoading || googleLoading || loading}
+                        >
+                            {githubLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Github className="mr-2 h-4 w-4" />}
+                            GitHub
+                        </Button>
+                        <Button
+                            variant="outline"
+                            type="button"
+                            className="h-12 font-medium"
+                            onClick={() => handleOAuthLogin('google')}
+                            disabled={githubLoading || googleLoading || loading}
+                        >
+                            {googleLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Chrome className="mr-2 h-4 w-4" />}
+                            Google
+                        </Button>
+                    </div>
+
+                    <div className="relative">
+                        <div className="absolute inset-0 flex items-center">
+                            <span className="w-full border-t border-border/50" />
+                        </div>
+                        <div className="relative flex justify-center text-xs uppercase">
+                            <span className="bg-background px-2 text-muted-foreground">
+                                Or continue with
+                            </span>
+                        </div>
+                    </div>
+
+                    <form onSubmit={handleSubmit} className="space-y-5">
                         {/* Email Field */}
                         <div className="space-y-2">
                             <Label htmlFor="email" className="text-sm font-medium">
@@ -78,7 +127,7 @@ export default function LoginPage() {
                                     Password
                                 </Label>
                                 <Link
-                                    href="#"
+                                    href="/auth/forgot-password"
                                     className="text-xs text-primary hover:text-primary/80 transition-colors"
                                 >
                                     Forgot password?
@@ -115,12 +164,11 @@ export default function LoginPage() {
                                 <span>{error}</span>
                             </div>
                         )}
-                    </CardContent>
-                    <CardFooter className="flex flex-col gap-4 pt-2">
+
                         <Button
                             className="w-full h-12 font-semibold text-base glow-sm hover:glow-md transition-all"
                             type="submit"
-                            disabled={loading}
+                            disabled={loading || githubLoading}
                         >
                             {loading ? (
                                 <>
@@ -131,17 +179,19 @@ export default function LoginPage() {
                                 'Sign In'
                             )}
                         </Button>
-                        <div className="text-center text-sm text-muted-foreground">
-                            Don&apos;t have an account?{' '}
-                            <Link
-                                href="/auth/signup"
-                                className="text-primary hover:text-primary/80 font-medium transition-colors"
-                            >
-                                Create account
-                            </Link>
-                        </div>
-                    </CardFooter>
-                </form>
+                    </form>
+                </CardContent>
+                <CardFooter className="flex flex-col gap-4 pt-2">
+                    <div className="text-center text-sm text-muted-foreground">
+                        Don&apos;t have an account?{' '}
+                        <Link
+                            href="/auth/signup"
+                            className="text-primary hover:text-primary/80 font-medium transition-colors"
+                        >
+                            Create account
+                        </Link>
+                    </div>
+                </CardFooter>
             </Card>
         </div>
     );

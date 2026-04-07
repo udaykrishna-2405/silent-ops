@@ -61,7 +61,16 @@ export default function SignupPage() {
             setError(error.message);
             setLoading(false);
         } else {
-            router.push('/auth/onboarding');
+            // If email confirmation is enabled, session might be null or user might not be confirmed.
+            // We should check if we have an active session.
+            const { data: { session } } = await supabase.auth.getSession();
+
+            if (!session) {
+                // Email confirmation required
+                router.push('/auth/verify-email');
+            } else {
+                router.push('/auth/onboarding');
+            }
             router.refresh();
         }
     }
@@ -153,14 +162,14 @@ export default function SignupPage() {
                                             <div
                                                 key={level}
                                                 className={`h-1 flex-1 rounded-full transition-colors ${level <= passwordStrength
-                                                        ? strengthLabel.color
-                                                        : 'bg-muted'
+                                                    ? strengthLabel.color
+                                                    : 'bg-muted'
                                                     }`}
                                             />
                                         ))}
                                     </div>
                                     <p className={`text-xs ${passwordStrength <= 2 ? 'text-red-400' :
-                                            passwordStrength <= 4 ? 'text-yellow-400' : 'text-green-400'
+                                        passwordStrength <= 4 ? 'text-yellow-400' : 'text-green-400'
                                         }`}>
                                         Password strength: {strengthLabel.text}
                                     </p>

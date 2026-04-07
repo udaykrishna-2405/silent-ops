@@ -1,331 +1,189 @@
-'use client';
-
-import { useState, useEffect } from 'react';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Trash2, Plus, ShieldAlert, Copy, RefreshCw, Loader2, Check } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { getOrganizationDetails, updateOrganizationCode } from '@/app/actions/settings';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
-import { toast } from "sonner" // Assuming sonner is installed, otherwise use simple alert or existing toast
+import { Key, Github, Building2, Users, Copy } from 'lucide-react';
+import { createClient } from '@/lib/supabase/server';
+import { cookies } from 'next/headers';
 
-export default function SettingsPage() {
-    // Rules State
-    const [rules, setRules] = useState<any[]>([]);
-    const [newRule, setNewRule] = useState({ name: '', regex: '', severity: 'Medium', description: '' });
+export default async function SettingsPage() {
+    const supabase = createClient();
+    const orgId = cookies().get('current_org')?.value;
 
-    // Org State
-    const [org, setOrg] = useState<any>(null);
-    const [role, setRole] = useState<string>('');
-    const [loadingOrg, setLoadingOrg] = useState(true);
-    const [newCode, setNewCode] = useState('');
-    const [updatingCode, setUpdatingCode] = useState(false);
-    const [copied, setCopied] = useState(false);
-    const [codeError, setCodeError] = useState<string | null>(null);
+    let orgDetails = null;
+    let orgCode = '';
+    let memberCount = 0;
 
-    useEffect(() => {
-        loadRules();
-        loadOrgDetails();
-    }, []);
+    if (orgId) {
+        const { data: org } = await supabase
+            .from('organizations')
+            .select('*')
+            .eq('id', orgId)
+            .single();
+        orgDetails = org;
+        orgCode = org?.code || '';
 
-    const loadRules = async () => {
-        // @ts-ignore
-        if (window.electronAPI) {
-            // @ts-ignore
-            const loaded = await window.electronAPI.getSastRules();
-            setRules(loaded || []);
-        }
-    };
-
-    const loadOrgDetails = async () => {
-        setLoadingOrg(true);
-        try {
-            const data = await getOrganizationDetails();
-            if (data && !data.error) {
-                setOrg(data.org);
-                setRole(data.role);
-            }
-        } catch (e) {
-            console.error(e);
-        }
-        setLoadingOrg(false);
-    };
-
-    const handleAddRule = async () => {
-        if (!newRule.name || !newRule.regex) return;
-        // @ts-ignore
-        if (window.electronAPI) {
-            // @ts-ignore
-            await window.electronAPI.saveSastRule(newRule);
-            setNewRule({ name: '', regex: '', severity: 'Medium', description: '' });
-            loadRules();
-        }
-    };
-
-    const handleDeleteRule = async (id: string) => {
-        // @ts-ignore
-        if (window.electronAPI) {
-            // @ts-ignore
-            await window.electronAPI.deleteSastRule(id);
-            loadRules();
-        }
-    };
-
-    const handleCopyCode = () => {
-        if (org?.code) {
-            navigator.clipboard.writeText(org.code);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 2000);
-        }
-    };
-
-    const handleUpdateCode = async () => {
-        if (!newCode) return;
-        setUpdatingCode(true);
-        setCodeError(null);
-
-        try {
-            const result = await updateOrganizationCode(newCode) as any;
-            if (result.error) {
-                setCodeError(result.error);
-            } else {
-                // Success
-                setNewCode('');
-                loadOrgDetails(); // Refresh
-                // Close dialog logic can be tricky with raw Radix, 
-                // but usually controlled via state or implicit re-render.
-                // Assuming simple success alert for now if no toast lib
-                alert('Organization code updated successfully!');
-            }
-        } catch (e) {
-            setCodeError('Failed to update code.');
-        }
-        setUpdatingCode(false);
-    };
+        const { count } = await supabase
+            .from('organization_members')
+            .select('*', { count: 'exact', head: true })
+            .eq('organization_id', orgId);
+        memberCount = count || 0;
+    }
 
     return (
-        <div className="space-y-8 animate-fade-in max-w-5xl mx-auto py-8">
+        <div className="space-y-8 animate-fade-in">
             <div>
                 <h2 className="text-3xl font-bold tracking-tight">Settings</h2>
-                <p className="text-muted-foreground">
-                    Manage your account, organization, and security preferences.
+                <p className="text-muted-foreground mt-1">
+                    Manage your organization configuration and integrations.
                 </p>
             </div>
 
-            <Tabs defaultValue="org" className="space-y-6">
-                <TabsList>
-                    <TabsTrigger value="org">Organization</TabsTrigger>
-                    <TabsTrigger value="profile">Profile</TabsTrigger>
-                    <TabsTrigger value="security">Security Rules</TabsTrigger>
+            <Tabs defaultValue="general" className="space-y-4">
+                <TabsList className="bg-muted/50">
+                    <TabsTrigger value="general">General</TabsTrigger>
+                    <TabsTrigger value="cicd">CI/CD & Integrations</TabsTrigger>
+                    <TabsTrigger value="billing">Billing</TabsTrigger>
                 </TabsList>
 
-                <TabsContent value="org" className="space-y-6">
-                    <Card>
+                {/* General Tab */}
+                <TabsContent value="general" className="space-y-6">
+                    <Card className="glass-card border-border/50">
                         <CardHeader>
-                            <CardTitle>Organization Details</CardTitle>
-                            <CardDescription>Manage your team settings and access.</CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-6">
-                            {loadingOrg ? (
-                                <div className="flex items-center justify-center p-8">
-                                    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                                </div>
-                            ) : org ? (
-                                <>
-                                    <div className="grid gap-2">
-                                        <Label>Organization Name</Label>
-                                        <Input value={org.name} disabled className="bg-muted/50" />
-                                    </div>
-
-                                    <div className="grid gap-2">
-                                        <Label>Organization Type</Label>
-                                        <div className="flex items-center gap-2">
-                                            <Badge variant="outline">{org.type}</Badge>
-                                            <span className="text-sm text-muted-foreground">
-                                                {role === 'owner' ? '(Owner)' : '(Member)'}
-                                            </span>
-                                        </div>
-                                    </div>
-
-                                    {/* Access Code Section - Owner Only */}
-                                    {role === 'owner' && org.type === 'ORG' && (
-                                        <div className="p-4 rounded-lg border bg-card/50 space-y-4">
-                                            <div className="flex items-center justify-between">
-                                                <div>
-                                                    <h3 className="font-semibold text-sm">Access Code</h3>
-                                                    <p className="text-xs text-muted-foreground">
-                                                        Share this code with team members to let them join.
-                                                    </p>
-                                                </div>
-                                                <Dialog>
-                                                    <DialogTrigger asChild>
-                                                        <Button variant="outline" size="sm">
-                                                            <RefreshCw className="h-4 w-4 mr-2" />
-                                                            Change Code
-                                                        </Button>
-                                                    </DialogTrigger>
-                                                    <DialogContent>
-                                                        <DialogHeader>
-                                                            <DialogTitle>Change Access Code</DialogTitle>
-                                                            <DialogDescription>
-                                                                Changing this will invalidate the old code immediately.
-                                                                Existing members will not be affected.
-                                                            </DialogDescription>
-                                                        </DialogHeader>
-                                                        <div className="space-y-4 py-4">
-                                                            <div className="space-y-2">
-                                                                <Label>New Code</Label>
-                                                                <Input
-                                                                    placeholder="NEWCODE123"
-                                                                    className="font-mono uppercase"
-                                                                    value={newCode}
-                                                                    onChange={(e) => {
-                                                                        setNewCode(e.target.value.toUpperCase());
-                                                                        setCodeError(null);
-                                                                    }}
-                                                                />
-                                                                <p className="text-xs text-muted-foreground">6-12 uppercase alphanumeric characters.</p>
-                                                            </div>
-                                                            {codeError && (
-                                                                <p className="text-sm text-destructive">{codeError}</p>
-                                                            )}
-                                                        </div>
-                                                        <DialogFooter>
-                                                            <Button onClick={handleUpdateCode} disabled={!newCode || updatingCode}>
-                                                                {updatingCode ? 'Updating...' : 'Save New Code'}
-                                                            </Button>
-                                                        </DialogFooter>
-                                                    </DialogContent>
-                                                </Dialog>
-                                            </div>
-
-                                            <div className="flex items-center gap-2">
-                                                <div className="relative flex-1">
-                                                    <Input
-                                                        value={org.code}
-                                                        readOnly
-                                                        className="font-mono text-lg tracking-widest bg-muted text-center pr-10"
-                                                    />
-                                                </div>
-                                                <Button size="icon" variant="outline" onClick={handleCopyCode}>
-                                                    {copied ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
-                                                </Button>
-                                            </div>
-                                        </div>
-                                    )}
-
-                                    {/* Read-only view for members */}
-                                    {role !== 'owner' && org.type === 'ORG' && (
-                                        <div className="p-4 rounded-lg border bg-muted/20">
-                                            <p className="text-sm text-muted-foreground">
-                                                Only the organization owner can manage the access code.
-                                            </p>
-                                        </div>
-                                    )}
-                                </>
-                            ) : (
-                                <div className="text-center p-8 text-muted-foreground">
-                                    Failed to load organization details.
-                                </div>
-                            )}
-                        </CardContent>
-                    </Card>
-                </TabsContent>
-
-                <TabsContent value="profile" className="space-y-6">
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>Profile</CardTitle>
-                            <CardDescription>Update your personal information.</CardDescription>
+                            <CardTitle className="flex items-center gap-2">
+                                <Building2 className="h-5 w-5" />
+                                Organization Details
+                            </CardTitle>
+                            <CardDescription>
+                                Basic information about your workspace.
+                            </CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-4">
-                            <div className="grid gap-2">
-                                <Label>Full Name</Label>
-                                <Input placeholder="John Doe" />
+                            <div className="grid gap-4 md:grid-cols-2">
+                                <div className="space-y-2">
+                                    <Label>Organization Name</Label>
+                                    <Input
+                                        value={orgDetails?.name || ''}
+                                        readOnly
+                                        className="bg-background/50"
+                                    />
+                                </div>
+                                <div className="space-y-2">
+                                    <Label>Slug</Label>
+                                    <Input
+                                        value={orgDetails?.slug || ''}
+                                        readOnly
+                                        className="bg-background/50"
+                                    />
+                                </div>
                             </div>
-                            <div className="grid gap-2">
-                                <Label>Email</Label>
-                                <Input placeholder="john@example.com" disabled />
+                            <div className="grid gap-4 md:grid-cols-2">
+                                <div className="space-y-2">
+                                    <Label>Team Access Code</Label>
+                                    <div className="flex items-center gap-2">
+                                        <Input
+                                            value={orgCode}
+                                            readOnly
+                                            className="bg-background/50 font-mono tracking-wider"
+                                        />
+                                        <Button variant="outline" size="icon" title="Copy code">
+                                            <Copy className="h-4 w-4" />
+                                        </Button>
+                                    </div>
+                                    <p className="text-xs text-muted-foreground">
+                                        Share this code with team members so they can join.
+                                    </p>
+                                </div>
+                                <div className="space-y-2">
+                                    <Label>Members</Label>
+                                    <div className="flex items-center gap-2 h-10 px-3 rounded-md border border-border bg-background/50">
+                                        <Users className="h-4 w-4 text-muted-foreground" />
+                                        <span className="text-sm">{memberCount} member{memberCount !== 1 ? 's' : ''}</span>
+                                    </div>
+                                </div>
                             </div>
-                            <Button>Save Changes</Button>
                         </CardContent>
                     </Card>
                 </TabsContent>
 
-                <TabsContent value="security" className="space-y-6">
-                    <Card>
+                {/* CI/CD Tab */}
+                <TabsContent value="cicd" className="space-y-6">
+                    <Card className="glass-card border-border/50">
                         <CardHeader>
-                            <CardTitle>SAST Configuration</CardTitle>
-                            <CardDescription>Define custom Regex patterns for the Static Analysis engine.</CardDescription>
+                            <CardTitle>API Keys</CardTitle>
+                            <CardDescription>
+                                Manage keys for accessing the SilentOps API from your CI pipeline.
+                            </CardDescription>
                         </CardHeader>
-                        <CardContent className="space-y-6">
-                            <div className="flex gap-4 items-end border-b pb-6">
-                                <div className="grid gap-2 flex-1">
-                                    <Label>Rule Name</Label>
-                                    <Input
-                                        placeholder="e.g. My Company Token"
-                                        value={newRule.name}
-                                        onChange={e => setNewRule({ ...newRule, name: e.target.value })}
-                                    />
+                        <CardContent className="space-y-4">
+                            <div className="flex items-center justify-between p-4 border rounded-lg bg-background/50">
+                                <div>
+                                    <p className="font-medium">Default CI Key</p>
+                                    <p className="text-sm text-muted-foreground font-mono">sk_live_...4x9k</p>
                                 </div>
-                                <div className="grid gap-2 flex-1">
-                                    <Label>Regex Pattern</Label>
-                                    <Input
-                                        placeholder="e.g. ACME-[0-9]{6}"
-                                        value={newRule.regex}
-                                        onChange={e => setNewRule({ ...newRule, regex: e.target.value })}
-                                        className="font-mono"
-                                    />
-                                </div>
-                                <div className="grid gap-2 w-[150px]">
-                                    <Label>Severity</Label>
-                                    <Select
-                                        value={newRule.severity}
-                                        onValueChange={v => setNewRule({ ...newRule, severity: v })}
-                                    >
-                                        <SelectTrigger>
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="Critical">Critical</SelectItem>
-                                            <SelectItem value="High">High</SelectItem>
-                                            <SelectItem value="Medium">Medium</SelectItem>
-                                            <SelectItem value="Low">Low</SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                                <Button onClick={handleAddRule} disabled={!newRule.name || !newRule.regex}>
-                                    <Plus className="mr-2 h-4 w-4" /> Add Rule
-                                </Button>
+                                <Button variant="destructive" size="sm">Revoke</Button>
                             </div>
+                            <Button className="glow-sm">
+                                <Key className="mr-2 h-4 w-4" />
+                                Generate New Key
+                            </Button>
+                        </CardContent>
+                    </Card>
 
-                            <div className="space-y-4">
-                                {rules.map(rule => (
-                                    <div key={rule.id} className="flex items-center justify-between p-4 border rounded-lg hover:bg-muted/50 transition-colors">
-                                        <div className="flex items-center gap-4">
-                                            <ShieldAlert className={`h-5 w-5 ${rule.severity === 'Critical' ? 'text-destructive' :
-                                                rule.severity === 'High' ? 'text-orange-500' :
-                                                    'text-yellow-500'
-                                                }`} />
-                                            <div>
-                                                <div className="flex items-center gap-2">
-                                                    <p className="font-semibold">{rule.name}</p>
-                                                    <Badge variant="outline" className="text-xs">{rule.severity}</Badge>
-                                                </div>
-                                                <p className="text-xs font-mono text-muted-foreground mt-1 bg-muted px-2 py-0.5 rounded w-fit">
-                                                    {rule.regex}
-                                                </p>
-                                            </div>
-                                        </div>
-                                        <Button variant="ghost" size="icon" onClick={() => handleDeleteRule(rule.id)}>
-                                            <Trash2 className="h-4 w-4 text-muted-foreground hover:text-destructive" />
-                                        </Button>
+                    <Card className="glass-card border-border/50">
+                        <CardHeader>
+                            <CardTitle>Git Integrations</CardTitle>
+                            <CardDescription>
+                                Connect your version control system for automated scanning.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
+                            <div className="flex items-center justify-between">
+                                <div className="flex items-center gap-3">
+                                    <Github className="h-8 w-8" />
+                                    <div>
+                                        <p className="font-medium">GitHub</p>
+                                        <p className="text-sm text-muted-foreground">Not connected</p>
                                     </div>
-                                ))}
+                                </div>
+                                <Button variant="outline">Connect</Button>
+                            </div>
+                        </CardContent>
+                    </Card>
+
+                    <Card className="glass-card border-border/50">
+                        <CardHeader>
+                            <CardTitle>Webhooks</CardTitle>
+                            <CardDescription>
+                                Receive notifications when scans complete or issues are found.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
+                            <form className="flex gap-2">
+                                <Input placeholder="https://your-domain.com/webhook" className="bg-background/50" />
+                                <Button>Add</Button>
+                            </form>
+                        </CardContent>
+                    </Card>
+                </TabsContent>
+
+                {/* Billing Tab */}
+                <TabsContent value="billing" className="space-y-6">
+                    <Card className="glass-card border-border/50">
+                        <CardHeader>
+                            <CardTitle>Current Plan</CardTitle>
+                            <CardDescription>Manage your subscription and billing.</CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            <div className="flex items-center justify-between p-4 rounded-lg bg-primary/5 border border-primary/20">
+                                <div>
+                                    <p className="font-semibold text-lg">Enterprise</p>
+                                    <p className="text-sm text-muted-foreground">Unlimited scans, all features</p>
+                                </div>
+                                <div className="text-right">
+                                    <p className="text-2xl font-bold text-primary">Active</p>
+                                </div>
                             </div>
                         </CardContent>
                     </Card>

@@ -2,19 +2,21 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { DEMO_MODE, demoUser } from '@/lib/demo'
 
 export async function getOrganizationDetails() {
     const supabase = createClient()
 
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return { error: 'Not authenticated' }
+    const userId = user?.id ?? (DEMO_MODE ? demoUser.id : null)
+    if (!userId) return { error: 'Not authenticated' }
 
     // Get user's organization (assuming single org for now or primary)
     // We need to find the org via organization_members
     const { data: member } = await supabase
         .from('organization_members')
         .select('organization_id, role')
-        .eq('user_id', user.id)
+        .eq('user_id', userId)
         .single()
 
     if (!member) return { error: 'No organization found' }
@@ -32,12 +34,13 @@ export async function updateOrganizationCode(newCode: string) {
     const supabase = createClient()
 
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return { error: 'Not authenticated' }
+    const userId = user?.id ?? (DEMO_MODE ? demoUser.id : null)
+    if (!userId) return { error: 'Not authenticated' }
 
     const { data: member } = await supabase
         .from('organization_members')
         .select('organization_id, role')
-        .eq('user_id', user.id)
+        .eq('user_id', userId)
         .single()
 
     if (!member || member.role !== 'owner') {

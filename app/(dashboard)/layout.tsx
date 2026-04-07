@@ -2,30 +2,39 @@ import { Navbar } from "@/components/navbar";
 import Sidebar from "@/components/sidebar";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
+import { DEMO_MODE, getDemoAuthUser } from "@/lib/demo";
 
 export default async function DashboardLayout({
     children,
 }: {
     children: React.ReactNode;
 }) {
-    const supabase = createClient();
+    let user: any;
 
-    // 1. Verify Session
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) {
-        redirect('/auth/login');
-    }
+    if (DEMO_MODE) {
+        // Skip all auth & org checks – use demo user
+        user = getDemoAuthUser();
+    } else {
+        // ── PRODUCTION AUTH ──
+        const supabase = createClient();
 
-    // 2. Verify Organization Membership
-    const { data: membership } = await supabase
-        .from('organization_members')
-        .select('organization_id')
-        .eq('user_id', user.id)
-        .maybeSingle();
+        const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
+        if (authError || !authUser) {
+            redirect('/auth/login');
+        }
 
-    if (!membership) {
-        // User is logged in but has no organization -> Redirect to Onboarding
-        redirect('/auth/onboarding');
+        user = authUser;
+
+        // Verify Organization Membership
+        const { data: membership } = await supabase
+            .from('organization_members')
+            .select('organization_id')
+            .eq('user_id', authUser.id)
+            .maybeSingle();
+
+        if (!membership) {
+            redirect('/auth/onboarding');
+        }
     }
 
     return (
@@ -41,7 +50,7 @@ export default async function DashboardLayout({
             </div>
 
             <main className="md:pl-72 relative z-10 h-full flex flex-col">
-                <Navbar />
+                <Navbar user={user} />
                 <div className="flex-1 p-8 overflow-y-auto">
                     {children}
                 </div>
